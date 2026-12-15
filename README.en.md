@@ -110,6 +110,7 @@ All data stays on the device; the app does not collect or upload user data. LAN 
 - Removed the square black shadow outside rounded corners (buttons/dialogs); content is clipped to the rounded corners.
 - Long-press the centre divider for 5 seconds to lock the split against accidental drags; long-press 3 seconds to unlock, with a small lock indicator.
 - Panel frames are back as liquid-glass refraction edges (white/cyan/violet-blue), not grey; Liquid Glass is clearly visible in light mode.
+- Comfortable layout proportions restored, all buttons get a transparent glass outline; settings single-choice is mutually exclusive.
 - Fixed the refresh icon (arrowhead now meets the arc); tapping it spins once.
 
 ### v1.5.4 (2026-12-15)

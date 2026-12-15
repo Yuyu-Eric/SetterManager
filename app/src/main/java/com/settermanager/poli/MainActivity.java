@@ -142,6 +142,7 @@ public class MainActivity extends Activity {
     float splitRatio = 0.5f; // 左栏占比
     boolean splitLocked = false; // 分栏锁定防误触（长按分隔条5秒锁/3秒解）
     FogView[] fogViews = new FogView[2];
+    AlertDialog settingsDlg; int settingsScrollY = 0; ScrollView settingsSv;
     SharedPreferences prefs;
     final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -406,7 +407,7 @@ public class MainActivity extends Activity {
         sidebarVisible = true; savePrefs();
         DisplayMetrics dm = getResources().getDisplayMetrics();
         float wDp = dm.widthPixels / dm.density;
-        residentSidebarWidth = dp(Math.max(260, Math.min(360, wDp * 0.28f)));
+        residentSidebarWidth = dp(Math.max(232, Math.min(300, wDp * 0.24f)));
         sidebar = buildSidebar();
         residentSidebarWrap = new FrameLayout(this);
         residentSidebarWrap.setClipChildren(true);
@@ -1190,20 +1191,13 @@ public class MainActivity extends Activity {
         b.setIncludeFontPadding(false);
         b.setTextSize(15 * fontScale); b.setTextColor(textColor());
         b.setAllCaps(false); b.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
-        if (layoutStyle == 0) { b.setBackground(glassBtnBg(28)); }
-        else {
-        // 简洁导航列表：平时透明，点按时浅灰底，不给每条都套玻璃框
-        StateListDrawable navBg = new StateListDrawable();
-        navBg.addState(new int[]{android.R.attr.state_pressed},
-            roundedBg(28, dark ? Color.argb(70,148,163,184) : Color.argb(46,100,116,139), 0));
-        navBg.addState(new int[]{}, roundedBg(28, Color.TRANSPARENT, 0));
-        b.setBackground(navBg);
-        }
+        // 所有按钮都套透明玻璃边框（安卓原生描边按钮的样子），不再无边框
+        b.setBackground(glassBtnBg(24));
         b.setPadding(dp(16), dp(6), dp(16), dp(6));
-        b.setMinHeight(dp(56)); b.setMinimumHeight(dp(56));
+        b.setMinHeight(dp(52)); b.setMinimumHeight(dp(52));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(dp(8), dp(2), dp(8), dp(2));
+        lp.setMargins(dp(8), dp(3), dp(8), dp(3));
         b.setLayoutParams(lp);
         if (l != null) b.setOnClickListener(l);
         noShadow(b);
@@ -1325,7 +1319,7 @@ public class MainActivity extends Activity {
         root.setBackground(rootBg());
         mainRow = new LinearLayout(this);
         mainRow.setOrientation(LinearLayout.HORIZONTAL);
-        mainRow.setPadding(dp(8), dp(8), dp(8), dp(8));
+        mainRow.setPadding(dp(10), dp(10), dp(10), dp(10));
         root.addView(mainRow, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -1335,7 +1329,7 @@ public class MainActivity extends Activity {
             // 外层容器供展开/折叠宽度动画，内层固定宽度，内容不被挤压
             DisplayMetrics dm0 = getResources().getDisplayMetrics();
             float wDp0 = dm0.widthPixels / dm0.density;
-            residentSidebarWidth = dp(Math.max(260, Math.min(360, wDp0 * 0.28f)));
+            residentSidebarWidth = dp(Math.max(232, Math.min(300, wDp0 * 0.24f)));
             residentSidebarWrap = new FrameLayout(this);
             residentSidebarWrap.setClipChildren(true);
             residentSidebarWrap.addView(sidebar, new FrameLayout.LayoutParams(
@@ -1343,7 +1337,7 @@ public class MainActivity extends Activity {
             mainRow.addView(residentSidebarWrap, new LinearLayout.LayoutParams(
                 residentSidebarWidth, ViewGroup.LayoutParams.MATCH_PARENT));
             residentGap = new View(this);
-            mainRow.addView(residentGap, new LinearLayout.LayoutParams(dp(6), ViewGroup.LayoutParams.MATCH_PARENT));
+            mainRow.addView(residentGap, new LinearLayout.LayoutParams(dp(10), ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
         rightBox = new LinearLayout(this);
@@ -1356,7 +1350,7 @@ public class MainActivity extends Activity {
         topBar.setBackground(glassBg(16, true)); // Material 顶栏
         glassElevation(topBar, 16, 4);
         topBar.setPadding(dp(8), dp(8), dp(8), dp(8));
-        topBar.setMinimumHeight(dp(64));
+        topBar.setMinimumHeight(dp(56));
         topBar.addView(iconBtn("menu", v -> {
             if (sidebarAnimating) return;
             if (residentSidebar()) collapseResidentSidebar();
@@ -6085,7 +6079,7 @@ public class MainActivity extends Activity {
             Button chip = new Button(this);
             chip.setText(tr(names[i]));
             if (i == current) chip.setCompoundDrawablesWithIntrinsicBounds(
-                Icons.make("check", light ? Color.rgb(40,48,64) : Color.WHITE, dp(16)), null, null, null);
+                Icons.make("check", Color.rgb(2,132,199), dp(16)), null, null, null);
             chip.setCompoundDrawablePadding(dp(6));
             chip.setTextSize(13 * fontScale);
             chip.setTextColor(light ? Color.rgb(40,48,64) : Color.WHITE);
@@ -6096,7 +6090,7 @@ public class MainActivity extends Activity {
             boolean mono = i == names.length - 1; // 纯白 / 纯黑
             if (mono && light) {
                 g.setColor(Color.WHITE);
-                g.setStroke(dp(i == current ? 3 : 1), i == current ? Color.rgb(71,85,105) : Color.rgb(203,213,225));
+                g.setStroke(dp(i == current ? 3 : 1), i == current ? Color.rgb(2,132,199) : Color.rgb(147,197,253));
             } else if (mono) {
                 g.setColor(Color.BLACK);
                 g.setStroke(dp(i == current ? 3 : 1), i == current ? Color.rgb(226,232,240) : Color.rgb(82,82,91));
@@ -6108,7 +6102,7 @@ public class MainActivity extends Activity {
                 g.setOrientation(GradientDrawable.Orientation.TL_BR);
                 g.setStroke(dp(i == current ? 3 : 1), Color.rgb(q[0],q[1],q[2]));
             }
-            chip.setBackground(g);
+            chip.setBackground(g); noShadow(chip);
             chip.setPadding(dp(14), dp(8), dp(14), dp(8));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
@@ -6117,7 +6111,7 @@ public class MainActivity extends Activity {
             chip.setOnClickListener(v -> {
                 if (light) { lightPalette = idx; themeMode = 1; dark = false; }
                 else { darkPalette = idx; themeMode = 2; dark = true; }
-                savePrefs(); rebuildUi();
+                savePrefs(); rebuildUi(); reopenSettings();
                 toast("配色：" + names[idx]);
             });
             row.addView(chip);
@@ -6130,17 +6124,25 @@ public class MainActivity extends Activity {
         GradientDrawable gg = new GradientDrawable();
         gg.setCornerRadius(dp(18)); gg.setColors(gradColors());
         gg.setOrientation(GradientDrawable.Orientation.TL_BR);
-        gradChip.setBackground(gg);
+        if (bgMode == 1) gg.setStroke(dp(3), Color.rgb(2,132,199));
+        gradChip.setBackground(gg); noShadow(gradChip);
         gradChip.setPadding(dp(14), dp(8), dp(14), dp(8));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
         glp.setMargins(dp(4), dp(4), dp(4), dp(4));
         gradChip.setLayoutParams(glp);
-        gradChip.setOnClickListener(v -> { bgMode = 1; savePrefs(); rebuildUi(); toast("已选渐变色，去设置背景颜色挑颜色"); });
+        gradChip.setOnClickListener(v -> { bgMode = 1; savePrefs(); rebuildUi(); reopenSettings(); toast("已选渐变色，去设置背景颜色挑颜色"); });
         row.addView(gradChip);
         hsv.setHorizontalScrollBarEnabled(false);
         hsv.addView(row);
         return hsv;
+    }
+    // 设置里单选互斥：选了新的，旧的选中态必须立刻消失。
+    // 主界面重建不会刷新已打开的设置弹窗，所以选择后重开设置并恢复滚动位置。
+    void reopenSettings() {
+        if (settingsSv != null) settingsScrollY = settingsSv.getScrollY();
+        if (settingsDlg != null) { try { settingsDlg.dismiss(); } catch (Exception ignored) {} settingsDlg = null; }
+        ui.post(() -> showSettings());
     }
     void showSettings() {
         ScrollView sv = new ScrollView(this);
@@ -6152,13 +6154,13 @@ public class MainActivity extends Activity {
         int[] langVals = {1, 2, 0};
         RadioGroup lrg = new RadioGroup(this);
         for (int i = 0; i < 3; i++) {
-            RadioButton rb = new RadioButton(this);
+            RadioButton rb = new RadioButton(this); rb.setId(View.generateViewId());
             rb.setText(langNames[i]);
             rb.setTextSize(14 * fontScale); rb.setTextColor(textColor());
             rb.setButtonTintList(ColorStateList.valueOf(accentText()));
             rb.setChecked(langMode == langVals[i]);
             final int lv = langVals[i];
-            rb.setOnClickListener(v -> { langMode = lv; en = computeEnglish(); savePrefs(); rebuildUi(); });
+            rb.setOnClickListener(v -> { langMode = lv; en = computeEnglish(); savePrefs(); rebuildUi(); reopenSettings(); });
             lrg.addView(rb);
         }
         box.addView(lrg);
@@ -6169,13 +6171,13 @@ public class MainActivity extends Activity {
             "液态玻璃 — 极光背景透出毛玻璃面板，穹顶高光与边缘折射（默认）"};
         RadioGroup rg = new RadioGroup(this);
         for (int i = 0; i < 3; i++) {
-            RadioButton rb = new RadioButton(this);
+            RadioButton rb = new RadioButton(this); rb.setId(View.generateViewId());
             rb.setText(tr(glassNames[i]));
             rb.setTextSize(14 * fontScale); rb.setTextColor(textColor());
             rb.setButtonTintList(ColorStateList.valueOf(accentText()));
             rb.setChecked(glassMode == i);
             final int mode = i;
-            rb.setOnClickListener(v -> { glassMode = mode; savePrefs(); rebuildUi(); toast("已切换：" + glassNames[mode].split(" —")[0]); });
+            rb.setOnClickListener(v -> { glassMode = mode; savePrefs(); rebuildUi(); reopenSettings(); toast("已切换：" + glassNames[mode].split(" —")[0]); });
             rg.addView(rb);
         }
         box.addView(rg);
@@ -6200,7 +6202,7 @@ public class MainActivity extends Activity {
         String[] themeNames = {"跟随系统（默认）","浅色模式","深色模式"};
         RadioGroup trg = new RadioGroup(this);
         for (int i = 0; i < 3; i++) {
-            RadioButton rb = new RadioButton(this);
+            RadioButton rb = new RadioButton(this); rb.setId(View.generateViewId());
             rb.setText(tr(themeNames[i])); rb.setTextSize(14 * fontScale);
             rb.setTextColor(textColor());
             rb.setButtonTintList(ColorStateList.valueOf(accentText()));
@@ -6209,7 +6211,7 @@ public class MainActivity extends Activity {
             rb.setOnClickListener(v -> {
                 themeMode = m;
                 dark = m == 0 ? ((getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES) : m == 2;
-                savePrefs(); rebuildUi(); toast("已切换：" + themeNames[m]);
+                savePrefs(); rebuildUi(); reopenSettings(); toast("已切换：" + themeNames[m]);
             });
             trg.addView(rb);
         }
@@ -6222,13 +6224,13 @@ public class MainActivity extends Activity {
         String[] layoutNames = {"原生安卓（默认）", "简洁侧边导航", "底部导航 + 卡片"};
         RadioGroup lrg2 = new RadioGroup(this);
         for (int i = 0; i < 3; i++) {
-            RadioButton rb = new RadioButton(this);
+            RadioButton rb = new RadioButton(this); rb.setId(View.generateViewId());
             rb.setText(tr(layoutNames[i]));
             rb.setTextSize(14 * fontScale); rb.setTextColor(textColor());
             rb.setButtonTintList(ColorStateList.valueOf(accentText()));
             rb.setChecked(layoutStyle == i);
             final int ls = i;
-            rb.setOnClickListener(v -> { layoutStyle = ls; savePrefs(); rebuildUi(); toast("布局：" + layoutNames[ls]); });
+            rb.setOnClickListener(v -> { layoutStyle = ls; savePrefs(); rebuildUi(); reopenSettings(); toast("布局：" + layoutNames[ls]); });
             lrg2.addView(rb);
         }
         box.addView(lrg2);
@@ -6239,7 +6241,7 @@ public class MainActivity extends Activity {
         String[] bgNames = {"跟随配色", "渐变色"};
         for (int i = 0; i < 2; i++) {
             final int m = i;
-            Button bb = btn(bgNames[i], v -> { bgMode = m; savePrefs(); rebuildUi(); });
+            Button bb = btn(bgNames[i], v -> { bgMode = m; savePrefs(); rebuildUi(); reopenSettings(); });
             if (bgMode == i) bb.setTextColor(accentText());
             bgRow.addView(bb);
         }
@@ -6266,7 +6268,7 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
                 plp.setMargins(dp(4), dp(4), dp(4), dp(4));
                 pb.setLayoutParams(plp);
-                pb.setOnClickListener(v -> { gradPreset = pi; savePrefs(); rebuildUi(); });
+                pb.setOnClickListener(v -> { gradPreset = pi; savePrefs(); rebuildUi(); reopenSettings(); });
                 presetRow.addView(pb);
             }
             HorizontalScrollView phsv = new HorizontalScrollView(this);
@@ -6277,7 +6279,7 @@ public class MainActivity extends Activity {
                 cntRow.setOrientation(LinearLayout.HORIZONTAL);
                 for (int n = 2; n <= 3; n++) {
                     final int nn = n;
-                    Button cb = btn(n + " 色", v -> { gradCount = nn; if (gradSlot >= nn) gradSlot = 0; savePrefs(); rebuildUi(); });
+                    Button cb = btn(n + " 色", v -> { gradCount = nn; if (gradSlot >= nn) gradSlot = 0; savePrefs(); rebuildUi(); reopenSettings(); });
                     if (gradCount == n) cb.setTextColor(accentText());
                     cntRow.addView(cb);
                 }
@@ -6299,7 +6301,7 @@ public class MainActivity extends Activity {
                         ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
                     slp.setMargins(dp(4), dp(4), dp(4), dp(4));
                     sb.setLayoutParams(slp);
-                    sb.setOnClickListener(v -> { gradSlot = si; rebuildUi(); });
+                    sb.setOnClickListener(v -> { gradSlot = si; reopenSettings(); });
                     slotRow.addView(sb);
                 }
                 box.addView(slotRow);
@@ -6318,7 +6320,7 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(dp(40), dp(40));
                     wlp.setMargins(dp(4), dp(4), dp(4), dp(4));
                     wb.setLayoutParams(wlp);
-                    wb.setOnClickListener(v -> { gradCustom[gradSlot] = cc; savePrefs(); rebuildUi(); });
+                    wb.setOnClickListener(v -> { gradCustom[gradSlot] = cc; savePrefs(); rebuildUi(); reopenSettings(); });
                     swRow.addView(wb);
                 }
                 HorizontalScrollView whsv = new HorizontalScrollView(this);
@@ -6334,7 +6336,7 @@ public class MainActivity extends Activity {
         sideCb.setOnCheckedChangeListener((b, checked) -> {
             if ("tabletLandscape".equals(layoutMode) && !sidebarAnimating) {
                 if (checked) expandResidentSidebar(); else collapseResidentSidebar();
-            } else { sidebarVisible = checked; savePrefs(); rebuildUi(); }
+            } else { sidebarVisible = checked; savePrefs(); rebuildUi(); reopenSettings(); }
         });
         box.addView(sideCb);
         CheckBox trashCb = new CheckBox(this);
@@ -6364,7 +6366,7 @@ public class MainActivity extends Activity {
         sizeRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < sizes.length; i++) {
             final float sc = scales[i];
-            sizeRow.addView(btn(sizes[i], v -> { fontScale = sc; savePrefs(); rebuildUi(); }));
+            sizeRow.addView(btn(sizes[i], v -> { fontScale = sc; savePrefs(); rebuildUi(); reopenSettings(); }));
         }
         box.addView(sizeRow);
         box.addView(tv("\n默认排序", 16, true, textColor()));
@@ -6385,8 +6387,11 @@ public class MainActivity extends Activity {
         box.addView(tv("\n反馈", 16, true, textColor()));
         box.addView(btnIcon("share", "反馈给开发者", v -> showFeedback()));
         sv.addView(box);
-        dlg().setTitle("设置").setView(sv)
-            .setPositiveButton("完成", null).show();
+        settingsSv = sv;
+        settingsDlg = dlg().setTitle("设置").setView(sv)
+            .setPositiveButton("完成", null).create();
+        settingsDlg.show();
+        if (settingsScrollY > 0) sv.post(() -> sv.scrollTo(0, settingsScrollY));
     }
     // 启动动画：炫彩液态玻璃水滴旋转 -> 形变展开 -> 变成新桌面图标 + 字样淡入 -> 进入主界面
     // 纯 Canvas 绘制，固定约 1.5 秒，点按跳过；设置中可关闭（默认开启）。
@@ -6590,7 +6595,7 @@ public class MainActivity extends Activity {
             + "· 边缘折射：文件夹滚到上下边缘、玻璃拖到边缘时，边缘泛黄，越近越浓，离开就淡掉。\n"
             + "· 圆角外那圈方形大黑边去掉了，按钮和弹窗都按圆角裁剪。面板框还在，是液态玻璃折射边框，不是灰框；浅色模式玻璃也看得见了。\n"
             + "· 中间分栏线长按5秒锁定防误触，再长按3秒解锁，锁定时手柄上方有个小锁。\n"
-            + "· 刷新按钮修好了，箭头和圆弧对齐了，点一下还会转一圈。\n\n"
+            + "· 刷新按钮修好了，箭头和圆弧对齐了，点一下还会转一圈。\n· 布局收回舒服的比例，按钮全套透明玻璃边框；设置里单选选了新的旧的立刻取消，不再两个一起选。\n\n"
             + "v1.5.4（2026-12-15）\n"
             + "· 灰框边全删了：面板不再描边、不加投影，内容按圆角裁剪，不切边。\n"
             + "· 纯白就是纯白，按钮不再白到雾粉渐变；浅色/深色配色里加了渐变色入口，颜色自己选 2~3 个，整个界面一张渐变。\n"
