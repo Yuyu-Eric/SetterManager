@@ -4880,9 +4880,16 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(10), dp(6), dp(10), dp(6));
+        // 顶部一行：搜索框 + 右上角三个点菜单（显示系统应用/排序都在里面）
+        LinearLayout headRow = new LinearLayout(this);
+        headRow.setOrientation(LinearLayout.HORIZONTAL);
+        headRow.setGravity(Gravity.CENTER_VERTICAL);
         EditText search = roundedEdit();
         search.setHint(tr("搜索应用名或包名"));
-        box.addView(search);
+        headRow.addView(search, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button moreBtn = iconBtn("more", null);
+        headRow.addView(moreBtn);
+        box.addView(headRow);
         Button sortBtn = btn("排序：按名称（点我切换按大小）", null);
         box.addView(sortBtn);
         TextView info = tv("正在加载应用速览…", 12, false, subColor());
@@ -4892,6 +4899,7 @@ public class MainActivity extends Activity {
         List<AppInfo> all = new ArrayList<>();
         List<AppInfo> shown = new ArrayList<>();
         boolean[] sortBySize = {false};
+        boolean[] showSystem = {prefs.getBoolean("showSystemApps", false)}; // 默认不显示系统应用，难找
         BaseAdapter adapter = new BaseAdapter() {
             public int getCount() { return shown.size(); }
             public Object getItem(int i) { return shown.get(i); }
@@ -4919,11 +4927,12 @@ public class MainActivity extends Activity {
             String kw = search.getText().toString().trim().toLowerCase(Locale.US);
             shown.clear();
             for (AppInfo a : all)
-                if (kw.isEmpty() || a.label.toLowerCase(Locale.US).contains(kw) || a.pkg.toLowerCase(Locale.US).contains(kw))
+                if ((showSystem[0] || !a.system)
+                    && (kw.isEmpty() || a.label.toLowerCase(Locale.US).contains(kw) || a.pkg.toLowerCase(Locale.US).contains(kw)))
                     shown.add(a);
             Collections.sort(shown, (a,b) -> sortBySize[0] ? Long.compare(b.size, a.size)
                 : a.label.compareToIgnoreCase(b.label));
-            info.setText(tr("共 " + all.size() + " 个应用，显示 " + shown.size() + " 个（点应用处理）"));
+            info.setText(tr("显示 " + shown.size() + " 个应用" + (showSystem[0] ? "（含系统应用）" : "（不含系统应用，右上角菜单可打开）")));
             adapter.notifyDataSetChanged();
         };
         search.addTextChangedListener(new android.text.TextWatcher() {
@@ -4933,6 +4942,18 @@ public class MainActivity extends Activity {
         });
         lv.setOnItemClickListener((parent, view, pos, id) -> {
             if (pos < shown.size()) showAppOps(shown.get(pos));
+        });
+        moreBtn.setOnClickListener(v -> {
+            List<MenuItem> items = new ArrayList<>();
+            items.add(new MenuItem("app", showSystem[0] ? "隐藏系统应用" : "显示系统应用", () -> {
+                showSystem[0] = !showSystem[0];
+                prefs.edit().putBoolean("showSystemApps", showSystem[0]).apply();
+                refilter.run();
+            }));
+            items.add(new MenuItem("ratio", sortBySize[0] ? "按名称排序" : "按大小排序", () -> {
+                sortBySize[0] = !sortBySize[0]; refilter.run();
+            }));
+            showGlassMenu("应用速览", null, items);
         });
         sortBtn.setOnClickListener(v -> {
             sortBySize[0] = !sortBySize[0];
@@ -6304,7 +6325,8 @@ public class MainActivity extends Activity {
             + "· 侧边栏改简洁了：顶部一个搜索栏，列表就是图标加文字，设置挪到底部；内容上下边缘加了雾化渐变，滚动时慢慢消失不硬切。\n"
             + "· 布局能选了，设置里三种：原生安卓（默认）、简洁侧边导航、底部导航加卡片，选哪个记哪个。\n"
             + "· 权限补了几个用得上的：安装应用、通知、媒体读取、Wi-Fi 状态、使用情况访问，权限中心都写了用途，用到再申请，不一打开全弹。跟文件管理没关系的通讯录短信定位没加。\n"
-            + "· 设置最底下加了反馈给开发者，QQ 和邮箱都在，点一下带上机型版本发过去。\n\n"
+            + "· 设置最底下加了反馈给开发者，QQ 和邮箱都在，点一下带上机型版本发过去。\n"
+            + "· 应用速览默认不显示系统应用了，太难找；想看点右上角三个点打开。顶部搜索框搜应用名或包名。\n\n"
             + "v1.5.2（2026-12-15）\n"
             + "· 液态玻璃大改版：极光彩色背景透出半透明毛玻璃面板，穹顶高光、斜向反光、边缘折射亮线与底部彩色折射，侧边栏/顶栏/双栏/底栏/贴底弹窗全部玻璃化并浮动投影\n"
             + "· 默认档位改为液态玻璃（升级自动切换一次，设置里可改回柔光/无玻璃，三档差异明显并新增预览条）；纯白/纯黑配色下也保留极光底色，玻璃一眼可见\n"
