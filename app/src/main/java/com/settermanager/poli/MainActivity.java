@@ -140,6 +140,8 @@ public class MainActivity extends Activity {
     int sortMode = 0; //0名称 1大小 2时间
     boolean showHidden = false;
     float splitRatio = 0.5f; // 左栏占比
+    boolean splitLocked = false; // 分栏锁定防误触（长按分隔条5秒锁/3秒解）
+    FogView[] fogViews = new FogView[2];
     SharedPreferences prefs;
     final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -147,6 +149,7 @@ public class MainActivity extends Activity {
     // 颜色跟随主题（纯白浅灰、彩色配色柔和同色系、深色深灰），拖动时手柄高亮。
     class DividerView extends View {
         boolean dragging = false;
+        float lockProgress = 0f; // 长按锁定/解锁进度 0~1
         DividerView() { super(MainActivity.this); }
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
@@ -174,6 +177,60 @@ public class MainActivity extends Activity {
                     handle.left + hw * 0.45f, handle.bottom - dp(4));
                 c.drawRoundRect(hi, hw / 4f, hw / 4f, paint);
             }
+            // 锁定小提示：手柄正上方一个小锁，不加框不碍眼
+            if (splitLocked) {
+                float cx = w / 2f, cy = h / 2f - hh / 2f - dp(16);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1.4f, dp(1.6f)));
+                paint.setColor(accentText());
+                c.drawArc(new RectF(cx - dp(4), cy - dp(7), cx + dp(4), cy + dp(1)), 180, 180, false, paint);
+                paint.setStyle(Paint.Style.FILL);
+                c.drawRoundRect(new RectF(cx - dp(5), cy - dp(2), cx + dp(5), cy + dp(6)), dp(2), dp(2), paint);
+                paint.setColor(dark ? Color.BLACK : Color.WHITE);
+                c.drawCircle(cx, cy + dp(2), dp(1.4f), paint);
+            }
+            // 长按进度弧：绕手柄一圈，满了就锁/解锁
+            if (lockProgress > 0.01f) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1.6f, dp(2)));
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setColor(accentText());
+                float rr = dp(16);
+                c.drawArc(new RectF(w/2f-rr, h/2f-rr, w/2f+rr, h/2f+rr), -90, 360*lockProgress, false, paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+        }
+    }
+    // 上下雾化条：内容滚到边缘雾化消失；文件夹行靠近边缘时边缘泛黄折射，越近越浓
+    class FogView extends View {
+        final boolean topFog; float yellow = 0f;
+        FogView(boolean top) { super(MainActivity.this); topFog = top; setClickable(false); setFocusable(false); }
+        @Override protected void onDraw(Canvas c) {
+            int base = isPureWhite() ? Color.WHITE : isPureBlack() ? Color.BLACK
+                : dark ? Color.rgb(12,18,36) : Color.rgb(240,246,252);
+            int a = bgMode == 1 ? 150 : 235;
+            Paint fp = new Paint();
+            fp.setShader(new LinearGradient(0, 0, 0, getHeight(),
+                topFog ? withAlpha(base, a) : withAlpha(base, 0),
+                topFog ? withAlpha(base, 0) : withAlpha(base, a), Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, getWidth(), getHeight(), fp);
+            if (glassMode == 2 && yellow > 0.02f) {
+                int yc = Color.rgb(255, 190, 40);
+                fp.setShader(new LinearGradient(0, 0, 0, getHeight(),
+                    topFog ? withAlpha(yc, (int)(170*yellow)) : withAlpha(yc, 0),
+                    topFog ? withAlpha(yc, 0) : withAlpha(yc, (int)(170*yellow)), Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, getWidth(), getHeight(), fp);
+                // 边缘折射亮线
+                fp.setShader(null);
+                fp.setColor(withAlpha(Color.rgb(255, 205, 70), (int)(220*yellow)));
+                float lh = Math.max(1.5f, dp(2));
+                if (topFog) c.drawRect(0, 0, getWidth(), lh, fp);
+                else c.drawRect(0, getHeight()-lh, getWidth(), getHeight(), fp);
+            }
+        }
+        void setYellow(float y) {
+            y = Math.max(0f, Math.min(1f, y));
+            if (Math.abs(y - yellow) > 0.02f) { yellow = y; invalidate(); }
         }
     }
     // 根布局：抽屉手势拖拽（左边缘右滑打开、打开时左滑关闭，跟手并吸附），
@@ -637,11 +694,15 @@ public class MainActivity extends Activity {
     class GlassDrawable extends Drawable {
         final float radius; final boolean strong; final boolean sheet;
         int strokeColor = 0; float strokeW = 0;
+        float edgeYellow = 0f; float dragOffsetX = 0f; // 拖动/靠近文件夹时的黄色边缘折射
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         GlassDrawable(float radiusDp, boolean strong, boolean sheet) {
             this.radius = dp(radiusDp); this.strong = strong; this.sheet = sheet;
         }
         void setStroke(float wPx, int color) { strokeW = wPx; strokeColor = color; invalidateSelf(); }
+        void setEdgeYellow(float y, float offX) {
+            edgeYellow = Math.max(0f, Math.min(1f, y)); dragOffsetX = offX; invalidateSelf();
+        }
         @Override public void draw(Canvas c) {
             Rect b = getBounds();
             float w = b.width(), h = b.height();
@@ -674,8 +735,15 @@ public class MainActivity extends Activity {
                     mid = withAlpha(base, a);
                     bot = withAlpha(base, a + 16);
                 } else if (isPureWhite()) {
-                    // 纯白就是纯白：按钮/面板全白，不带雾粉渐变
-                    top = mid = bot = Color.WHITE;
+                    // 背景纯白，但玻璃本身要看得见：淡蓝透光渐变+折射边框，
+                    // 不是雾粉、不是灰。无玻璃档才是全白（上面 glassMode==0）。
+                    if (liquid) {
+                        top = Color.argb(235, 255, 255, 255);
+                        mid = Color.argb(215, 232, 244, 255);
+                        bot = Color.argb(225, 219, 236, 255);
+                    } else if (glassMode == 1) {
+                        top = Color.WHITE; mid = Color.rgb(240, 247, 255); bot = Color.rgb(232, 242, 255);
+                    } else top = mid = bot = Color.WHITE;
                 } else if (isPureBlack()) {
                     top = mid = bot = Color.rgb(10,10,12);
                 } else if (dark) {
@@ -684,17 +752,17 @@ public class MainActivity extends Activity {
                     mid = withAlpha(tint, a);
                     bot = withAlpha(tint, a);
                 } else {
-                    int a = liquid ? (strong ? 185 : 160) : (strong ? 235 : 220);
+                    int a = liquid ? (strong ? 205 : 185) : (strong ? 235 : 220);
                     top = withAlpha(Color.WHITE, Math.min(255, a + 35));
-                    mid = withAlpha(blend(Color.WHITE, tint, 0.35f), a);
-                    bot = withAlpha(blend(Color.WHITE, tint, 0.35f), a);
+                    mid = withAlpha(blend(Color.WHITE, tint, 0.55f), a);
+                    bot = withAlpha(blend(Color.WHITE, accent(), 0.28f), a);
                 }
                 paint.setShader(new LinearGradient(0, 0, w * 0.55f, h,
                     new int[]{top, mid, bot}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
                 c.drawRect(rect, paint);
                 // 穹顶高光：顶部椭圆白光，玻璃凸起感的来源
                 float domeH = Math.min(h * 0.5f, dp(72));
-                int domeA = liquid ? (dark ? 48 : 72) : (dark ? 24 : 38);
+                int domeA = liquid ? (dark ? 56 : 110) : (dark ? 24 : 52);
                 paint.setShader(new LinearGradient(0, 0, 0, domeH,
                     withAlpha(Color.WHITE, domeA), withAlpha(Color.WHITE, 0), Shader.TileMode.CLAMP));
                 RectF dome = new RectF(rect.left + w * 0.06f, rect.top - domeH * 0.72f,
@@ -702,26 +770,84 @@ public class MainActivity extends Activity {
                 c.drawOval(dome, paint);
                 if (liquid) {
                     // 斜向反光带：一条柔和的亮带斜扫过面板
-                    paint.setShader(new LinearGradient(0, 0, w, h * 0.35f,
-                        new int[]{withAlpha(Color.WHITE, 0), withAlpha(Color.WHITE, dark ? 20 : 30),
+                    float sh = dragOffsetX;
+                    paint.setShader(new LinearGradient(sh - w * 0.3f, 0, sh + w * 1.3f, h * 0.35f,
+                        new int[]{withAlpha(Color.rgb(125,211,252), 0), withAlpha(dark ? Color.WHITE : Color.rgb(186,230,253), dark ? 40 : 85),
                                   withAlpha(Color.WHITE, 0)},
                         new float[]{0.18f, 0.42f, 0.66f}, Shader.TileMode.CLAMP));
                     c.drawRect(rect, paint);
-                    if (bgMode == 1) { // 底部折射只在渐变背景下
+                    { // 底部彩色折射：浅色模式也要看得见玻璃
                     paint.setShader(new LinearGradient(0, 0, w, 0,
                         new int[]{withAlpha(Color.rgb(56,189,248), 0),
-                                  withAlpha(blend(acc, Color.rgb(244,114,182), 0.5f), dark ? 42 : 34),
+                                  withAlpha(blend(acc, Color.rgb(56,189,248), 0.5f), dark ? 52 : 72),
                                   withAlpha(Color.rgb(244,114,182), 0)},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
                     c.drawRect(rect.left, rect.bottom - dp(3), rect.right, rect.bottom, paint);
                     }
                 }
                 paint.setShader(null);
+                if (liquid && edgeYellow > 0.02f) {
+                    // 黄色边缘折射：越靠近越浓，沿圆角内侧一圈柔光，不描硬边
+                    int yc = Color.rgb(255, 190, 40);
+                    paint.setStyle(Paint.Style.STROKE);
+                    for (int i = 0; i < 3; i++) {
+                        float inset = dp(1.5f) + i * dp(2.2f);
+                        paint.setStrokeWidth(dp(2.4f));
+                        paint.setColor(withAlpha(yc, (int)((150 - i * 42) * edgeYellow)));
+                        RectF er = new RectF(rect.left + inset, rect.top + inset,
+                            rect.right - inset, rect.bottom - inset);
+                        float erad = Math.max(0f, r - inset);
+                        if (sheet) {
+                            Path ep = new Path();
+                            ep.addRoundRect(er, new float[]{erad,erad,erad,erad,0,0,0,0}, Path.Direction.CW);
+                            c.drawPath(ep, paint);
+                        } else c.drawRoundRect(er, erad, erad, paint);
+                    }
+                    paint.setStyle(Paint.Style.FILL);
+                }
             }
             c.restore();
-            // 不描边：灰框边就是这么来的。玻璃感只靠填充透光和顶部高光，
-            // 按下态也不描边，靠加深填充区分。
-            paint.setShader(null);
+            // 面板框要在，但不要灰框：液态玻璃边缘折射框——
+            // 上边白亮、左边青、右边紫蓝、下边淡蓝，渐变描边一圈。
+            if (glassMode != 0) {
+                boolean liquid2 = glassMode == 2;
+                float inset = dp(0.9f);
+                RectF fr = new RectF(rect.left + inset, rect.top + inset,
+                    rect.right - inset, rect.bottom - inset);
+                float frad = Math.max(0f, r - inset);
+                int aTop = liquid2 ? (dark ? 200 : 255) : 150;
+                int aSide = liquid2 ? (dark ? 150 : 190) : 110;
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1.2f, dp(liquid2 ? 1.6f : 1.1f)));
+                paint.setShader(new LinearGradient(fr.left, fr.top, fr.right, fr.bottom,
+                    new int[]{withAlpha(Color.WHITE, aTop),
+                              withAlpha(Color.rgb(56,189,248), aSide),
+                              withAlpha(Color.rgb(129,140,248), aSide),
+                              withAlpha(dark ? Color.rgb(125,211,252) : Color.rgb(147,197,253), aSide)},
+                    new float[]{0f, 0.38f, 0.72f, 1f}, Shader.TileMode.CLAMP));
+                if (sheet) {
+                    Path fp2 = new Path();
+                    fp2.addRoundRect(fr, new float[]{frad,frad,frad,frad,0,0,0,0}, Path.Direction.CW);
+                    c.drawPath(fp2, paint);
+                } else c.drawRoundRect(fr, frad, frad, paint);
+                // 内侧第二道细高光，玻璃厚度的感觉
+                if (liquid2) {
+                    float in2 = dp(2.6f);
+                    RectF fr2 = new RectF(rect.left + in2, rect.top + in2,
+                        rect.right - in2, rect.bottom - in2);
+                    float frad2 = Math.max(0f, r - in2);
+                    paint.setStrokeWidth(Math.max(1f, dp(1f)));
+                    paint.setShader(new LinearGradient(0, fr2.top, 0, fr2.bottom,
+                        withAlpha(Color.WHITE, dark ? 90 : 170),
+                        withAlpha(Color.rgb(125,211,252), dark ? 40 : 70), Shader.TileMode.CLAMP));
+                    if (sheet) {
+                        Path fp3 = new Path();
+                        fp3.addRoundRect(fr2, new float[]{frad2,frad2,frad2,frad2,0,0,0,0}, Path.Direction.CW);
+                        c.drawPath(fp3, paint);
+                    } else c.drawRoundRect(fr2, frad2, frad2, paint);
+                }
+                paint.setShader(null);
+            }
             paint.setStyle(Paint.Style.FILL);
         }
         @Override public void setAlpha(int a) { paint.setAlpha(a); }
@@ -753,9 +879,98 @@ public class MainActivity extends Activity {
         });
         v.setClipToOutline(true);
     }
+    // 去掉按钮默认投影动画：不然圆角按钮底下投出一个方形大黑边
+    void noShadow(View v) {
+        v.setElevation(0);
+        v.setStateListAnimator(null);
+    }
+    void setGlassDragState(View v, float yellow, float offX) {
+        Drawable d = v.getBackground();
+        if (d instanceof GlassDrawable) ((GlassDrawable) d).setEdgeYellow(yellow, offX);
+        else if (d instanceof StateListDrawable) {
+            StateListDrawable st = (StateListDrawable) d;
+            for (int i = 0; i < 2; i++) {
+                Drawable cur = st.getStateDrawable(i);
+                if (cur instanceof GlassDrawable) ((GlassDrawable) cur).setEdgeYellow(yellow, offX);
+            }
+        } else if (d instanceof LayerDrawable) {
+            Drawable first = ((LayerDrawable) d).getDrawable(0);
+            if (first instanceof GlassDrawable) ((GlassDrawable) first).setEdgeYellow(yellow, offX);
+        }
+    }
+    // 液态玻璃长按拖动：长按玻璃按钮后左右拖，玻璃跟手拉伸、高光跟随、
+    // 靠近边缘泛黄折射，松手弹性回位。无框。普通点按不受影响。
+    void installLiquidDrag(final View v) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY; boolean dragging = false, longFired = false;
+            Runnable longRun;
+            @Override public boolean onTouch(View view, MotionEvent e) {
+                if (glassMode != 2) return false;
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) {
+                    downX = e.getRawX(); downY = e.getRawY(); dragging = false; longFired = false;
+                    longRun = () -> {
+                        longFired = true; dragging = true;
+                        view.setPressed(false);
+                        if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(true);
+                        view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                        view.animate().scaleX(1.05f).scaleY(1.05f).setDuration(140).start();
+                    };
+                    view.postDelayed(longRun, 420);
+                    return false;
+                } else if (a == MotionEvent.ACTION_MOVE) {
+                    float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                    if (!dragging) {
+                        if (Math.abs(dx) > dp(14) || Math.abs(dy) > dp(14)) {
+                            if (longRun != null) view.removeCallbacks(longRun);
+                        }
+                        return false;
+                    }
+                    float max = dp(96);
+                    float tx = Math.max(-max, Math.min(max, dx));
+                    view.setTranslationX(tx);
+                    float stretch = Math.min(0.20f, Math.abs(tx) / dp(520));
+                    view.setScaleX(1.05f + stretch);
+                    view.setScaleY(1.05f - stretch * 0.45f);
+                    // 靠近父容器/屏幕边缘越近，黄色折射越浓
+                    float yellow = Math.min(1f, Math.abs(tx) / max);
+                    View parent = view.getParent() instanceof View ? (View) view.getParent() : null;
+                    if (parent != null && parent.getWidth() > 0) {
+                        float left = view.getLeft() + tx, right = view.getRight() + tx;
+                        float edgeDist = Math.min(left, parent.getWidth() - right);
+                        float prox = Math.max(0f, 1f - Math.max(0f, edgeDist) / dp(90));
+                        yellow = Math.max(yellow * 0.65f, prox);
+                    }
+                    setGlassDragState(view, yellow, tx);
+                    return true;
+                } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    if (longRun != null) view.removeCallbacks(longRun);
+                    if (!dragging) return false;
+                    dragging = false;
+                    final float fromY = Math.min(1f, Math.abs(view.getTranslationX()) / dp(96));
+                    ValueAnimator va = ValueAnimator.ofFloat(1f, 0f);
+                    va.setDuration(380);
+                    va.setInterpolator(new android.view.animation.OvershootInterpolator(1.6f));
+                    final float fromTx = view.getTranslationX();
+                    va.addUpdateListener(an -> {
+                        float f = (Float) an.getAnimatedValue();
+                        view.setTranslationX(fromTx * f);
+                        view.setScaleX(1f + 0.05f * f);
+                        view.setScaleY(1f + 0.05f * f);
+                        setGlassDragState(view, fromY * f, fromTx * f);
+                    });
+                    va.start();
+                    if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(false);
+                    return true; // 吃掉这次抬起，不触发点击
+                }
+                return dragging;
+            }
+        });
+    }
     // 全局去滚动条大灰条 + 去边缘光晕，功能页内部统一新样子
     void polishTree(View v) {
         if (v == null) return;
+        noShadow(v); // 方形黑边投影全去掉，圆角就是圆角
         v.setVerticalScrollBarEnabled(false);
         v.setHorizontalScrollBarEnabled(false);
         if (v instanceof AbsListView) {
@@ -809,6 +1024,7 @@ public class MainActivity extends Activity {
         sortMode = prefs.getInt("sortMode", 0);
         showHidden = prefs.getBoolean("showHidden", false);
         splitRatio = prefs.getFloat("splitRatio", 0.5f);
+        splitLocked = prefs.getBoolean("splitLocked", false);
         active = Math.max(0, Math.min(1, prefs.getInt("activePane", 0)));
         String leftPath = prefs.getString("leftPath", storageRoot());
         String rightPath = prefs.getString("rightPath", storageRoot() + "/Download");
@@ -857,7 +1073,7 @@ public class MainActivity extends Activity {
         SharedPreferences.Editor e = prefs.edit();
         e.putInt("glassMode", glassMode).putBoolean("dark", dark).putInt("themeMode", themeMode).putInt("langMode", langMode).putInt("lightPalette", lightPalette).putInt("darkPalette", darkPalette).putBoolean("sidebarVisible", sidebarVisible).putBoolean("trashDefault", trashDefault).putBoolean("splashEnabled", splashEnabled)
          .putFloat("fontScale", fontScale).putInt("sortMode", sortMode)
-         .putBoolean("showHidden", showHidden).putFloat("splitRatio", splitRatio).putInt("activePane", active)
+         .putBoolean("showHidden", showHidden).putFloat("splitRatio", splitRatio).putBoolean("splitLocked", splitLocked).putInt("activePane", active)
          .putInt("bgMode", bgMode).putInt("layoutStyle", layoutStyle).putInt("gradPreset", gradPreset).putInt("gradCount", gradCount)
          .putInt("gradC0", gradCustom[0]).putInt("gradC1", gradCustom[1]).putInt("gradC2", gradCustom[2]);
         if (panes[0] != null && panes[0].dir != null) e.putString("leftPath", panes[0].dir.getAbsolutePath());
@@ -883,6 +1099,7 @@ public class MainActivity extends Activity {
         lp.setMargins(dp(4), dp(4), dp(4), dp(4));
         b.setLayoutParams(lp);
         if (l != null) b.setOnClickListener(l);
+        noShadow(b); installLiquidDrag(b);
         return b;
     }
 
@@ -932,6 +1149,7 @@ public class MainActivity extends Activity {
         lp.setMargins(dp(2), dp(2), dp(2), dp(2));
         b.setLayoutParams(lp);
         if (l != null) b.setOnClickListener(l);
+        noShadow(b); installLiquidDrag(b);
         return b;
     }
     EditText roundedEdit() {
@@ -988,6 +1206,7 @@ public class MainActivity extends Activity {
         lp.setMargins(dp(8), dp(2), dp(8), dp(2));
         b.setLayoutParams(lp);
         if (l != null) b.setOnClickListener(l);
+        noShadow(b);
         return b;
     }
     void updateStorageView() {
@@ -1185,24 +1404,11 @@ public class MainActivity extends Activity {
         splitWrap.addView(splitBox, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         for (int fi = 0; fi < 2; fi++) {
-            final boolean topFog = fi == 0;
-            View fog = new View(this) {
-                final Paint fp = new Paint();
-                @Override protected void onDraw(Canvas c) {
-                    int base = isPureWhite() ? Color.WHITE : isPureBlack() ? Color.BLACK
-                        : dark ? Color.rgb(12,18,36) : Color.rgb(240,246,252);
-                    int a = bgMode == 1 ? 150 : 235;
-                    fp.setShader(new LinearGradient(0, 0, 0, getHeight(),
-                        topFog ? withAlpha(base, a) : withAlpha(base, 0),
-                        topFog ? withAlpha(base, 0) : withAlpha(base, a),
-                        Shader.TileMode.CLAMP));
-                    c.drawRect(0, 0, getWidth(), getHeight(), fp);
-                }
-            };
-            fog.setClickable(false); fog.setFocusable(false);
+            FogView fog = new FogView(fi == 0);
+            fogViews[fi] = fog;
             FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
-            flp.gravity = topFog ? Gravity.TOP : Gravity.BOTTOM;
+            flp.gravity = fi == 0 ? Gravity.TOP : Gravity.BOTTOM;
             splitWrap.addView(fog, flp);
         }
         rightBox.addView(splitWrap, splitLp);
@@ -1422,7 +1628,12 @@ public class MainActivity extends Activity {
         head.addView(p.dirNameView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         p.headUp = iconBtn("up", v -> { setActive(index); goUp(p); });
         p.headHome = iconBtn("home", v -> { setActive(index); navigate(p, new File(storageRoot())); });
-        p.headRefresh = iconBtn("refresh", v -> { setActive(index); refresh(p); });
+        p.headRefresh = iconBtn("refresh", v -> {
+            setActive(index); refresh(p);
+            v.setRotation(0f);
+            v.animate().rotation(360f).setDuration(450)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        });
         p.headMore = iconBtn("more", v -> { setActive(index); showPaneHeadMenu(p); });
         head.addView(p.headUp); head.addView(p.headHome); head.addView(p.headRefresh); head.addView(p.headMore);
         p.container.addView(head);
@@ -1460,7 +1671,9 @@ public class MainActivity extends Activity {
             @Override public void onScrollStateChanged(AbsListView view, int state) {
                 if (state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE) setActive(index);
             }
-            @Override public void onScroll(AbsListView view, int first, int count, int total) {}
+            @Override public void onScroll(AbsListView view, int first, int count, int total) {
+                updateFolderEdgeYellow(p, view, first);
+            }
         });
         p.list.setOnFocusChangeListener((v, hasFocus) -> { if (hasFocus) setActive(index); });
         p.container.setOnClickListener(v -> setActive(index));
@@ -1468,23 +1681,77 @@ public class MainActivity extends Activity {
         return p;
     }
 
+    // 文件夹行滚到列表上下边缘时，雾化条边缘泛黄折射，越近越浓，离开淡掉
+    void updateFolderEdgeYellow(Pane p, AbsListView view, int first) {
+        if (glassMode != 2 || fogViews[0] == null) return;
+        float topY = 0f, botY = 0f;
+        int listH = view.getHeight();
+        for (int i = 0; i < view.getChildCount(); i++) {
+            int pos = first + i;
+            if (pos < 0 || pos >= p.items.size()) continue;
+            if (!p.items.get(pos).isDirectory()) continue;
+            View child = view.getChildAt(i);
+            float dTop = Math.abs(child.getTop());
+            float dBot = Math.abs(listH - child.getBottom());
+            topY = Math.max(topY, Math.max(0f, 1f - dTop / dp(76)));
+            botY = Math.max(botY, Math.max(0f, 1f - dBot / dp(76)));
+        }
+        if (fogViews[0] != null) fogViews[0].setYellow(topY);
+        if (fogViews[1] != null) fogViews[1].setYellow(botY);
+    }
     void setupDividerDrag() {
         divider.setOnTouchListener(new View.OnTouchListener() {
-            float startX; float startRatio;
-            @Override public boolean onTouch(View v, MotionEvent e) {
+            float startX, startY, startRatio;
+            boolean moved = false, toggled = false;
+            Runnable lockRun; ValueAnimator progAnim;
+            void cancelLock(View v) {
+                if (lockRun != null) v.removeCallbacks(lockRun);
+                if (progAnim != null) progAnim.cancel();
+                if (v instanceof DividerView) { ((DividerView) v).lockProgress = 0f; v.invalidate(); }
+            }
+            @Override public boolean onTouch(final View v, MotionEvent e) {
                 if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                    startX = e.getRawX(); startRatio = splitRatio;
+                    startX = e.getRawX(); startY = e.getRawY(); startRatio = splitRatio;
+                    moved = false; toggled = false;
                     if (v instanceof DividerView) { ((DividerView) v).dragging = true; v.invalidate(); }
+                    // 长按锁定防误触：未锁时长按5秒锁定，已锁时长按3秒解锁
+                    final long need = splitLocked ? 3000 : 5000;
+                    progAnim = ValueAnimator.ofFloat(0f, 1f);
+                    progAnim.setDuration(need);
+                    progAnim.addUpdateListener(an -> {
+                        if (v instanceof DividerView) {
+                            ((DividerView) v).lockProgress = (Float) an.getAnimatedValue();
+                            v.invalidate();
+                        }
+                    });
+                    progAnim.start();
+                    lockRun = () -> {
+                        toggled = true;
+                        splitLocked = !splitLocked;
+                        savePrefs();
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                        toast(splitLocked ? "分栏已锁定，长按3秒解锁" : "分栏已解锁");
+                        cancelLock(v);
+                        v.invalidate();
+                    };
+                    v.postDelayed(lockRun, need);
                     return true;
                 } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                    float dx = e.getRawX() - startX, dy = e.getRawY() - startY;
+                    if (!moved && (Math.abs(dx) > dp(10) || Math.abs(dy) > dp(18))) {
+                        moved = true;
+                        cancelLock(v); // 开始拖了就不算长按
+                    }
+                    if (splitLocked || toggled) return true; // 锁定后拖不动，防误触
                     int w = splitBox.getWidth();
-                    if (w > 0) {
-                        splitRatio = Math.max(0.25f, Math.min(0.75f, startRatio + (e.getRawX() - startX) / w));
+                    if (w > 0 && moved) {
+                        splitRatio = Math.max(0.25f, Math.min(0.75f, startRatio + dx / w));
                         applySplit();
                     }
                     return true;
                 } else if (e.getAction() == MotionEvent.ACTION_UP
                         || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                    cancelLock(v);
                     if (v instanceof DividerView) { ((DividerView) v).dragging = false; v.invalidate(); }
                     savePrefs(); updateStatus(); return true;
                 }
@@ -1846,6 +2113,17 @@ public class MainActivity extends Activity {
             | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED;
         w.setAttributes(attrs);
         w.setDimAmount(0.45f);
+        try { w.setElevation(0f); } catch (Exception ignored) {}
+        // 装饰层按顶部圆角裁剪，背景/内容都不许方形超出圆角成大黑边
+        View decor = w.getDecorView();
+        decor.setBackgroundColor(Color.TRANSPARENT);
+        noShadow(decor);
+        decor.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight() + dp(28), dp(28));
+            }
+        });
+        decor.setClipToOutline(true);
         attachImeSync(dialog);
         dialog.setOnShowListener(d -> polishTree(w.getDecorView()));
     }
@@ -6200,7 +6478,7 @@ public class MainActivity extends Activity {
         }
     }
     void showFeedback() {
-        String info = "Setter管理器 v1.5.4\n机型：" + Build.MANUFACTURER + " " + Build.MODEL
+        String info = "Setter管理器 v1.5.5\n机型：" + Build.MANUFACTURER + " " + Build.MODEL
             + "\n安卓：" + Build.VERSION.RELEASE + "（API " + Build.VERSION.SDK_INT + "）"
             + "\n布局：" + layoutStyle + " 玻璃：" + glassMode + " 背景：" + bgMode;
         List<MenuItem> items = new ArrayList<>();
@@ -6259,7 +6537,7 @@ public class MainActivity extends Activity {
         Configuration c = getResources().getConfiguration();
         String glass = glassMode == 0 ? "无玻璃" : glassMode == 1 ? "柔光" : "液态玻璃";
         String msg = (isFfmpegEdition() ? "Setter管理器 FFmpeg版\n" : "Setter管理器\n")
-            + "版本 1.5.4（versionCode 28）\n"
+            + "版本 1.5.5（versionCode 29）\n"
             + "包名 " + getPackageName() + "\n\n"
             + (isFfmpegEdition()
                 ? "本版本内置 FFmpeg 7.1.5（LGPL-2.1-or-later，未启用 GPL/nonfree 组件）、LAME（LGPL-2.0）与 libogg/libvorbis（BSD-3-Clause）进行音频/视频格式转换：点开音频/视频文件即可转换，长按菜单与工具箱也有入口。FFmpeg 源码：https://ffmpeg.org/download.html ，LAME 源码：https://lame.sourceforge.io 。\n\n"
@@ -6307,7 +6585,13 @@ public class MainActivity extends Activity {
             .setPositiveButton("关闭", null).show();
     }
     void showChangelog() {
-        String msg = "v1.5.4（2026-12-15）\n"
+        String msg = "v1.5.5（2026-12-15）\n"
+            + "· 液态玻璃能拖了：长按玻璃按钮左右拖，玻璃跟手拉伸、高光跟着走，松手弹回来，没有框。\n"
+            + "· 边缘折射：文件夹滚到上下边缘、玻璃拖到边缘时，边缘泛黄，越近越浓，离开就淡掉。\n"
+            + "· 圆角外那圈方形大黑边去掉了，按钮和弹窗都按圆角裁剪。面板框还在，是液态玻璃折射边框，不是灰框；浅色模式玻璃也看得见了。\n"
+            + "· 中间分栏线长按5秒锁定防误触，再长按3秒解锁，锁定时手柄上方有个小锁。\n"
+            + "· 刷新按钮修好了，箭头和圆弧对齐了，点一下还会转一圈。\n\n"
+            + "v1.5.4（2026-12-15）\n"
             + "· 灰框边全删了：面板不再描边、不加投影，内容按圆角裁剪，不切边。\n"
             + "· 纯白就是纯白，按钮不再白到雾粉渐变；浅色/深色配色里加了渐变色入口，颜色自己选 2~3 个，整个界面一张渐变。\n"
             + "· 功能页里面也重做了，不只换表面；滑动的大灰条去掉了。\n"
